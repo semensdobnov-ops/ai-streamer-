@@ -54,5 +54,6 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+    implementation("com.github.jwdeveloper.TikTok-Live-Java:Client:1.13.1-Release")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

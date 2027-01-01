@@ -119,6 +119,34 @@ private fun AIStreamerApp() {
         guess = ""
     }
 
+
+    fun acceptLiveComment(playerName: String, message: String) {
+        val player = playerName.ifBlank { "Зритель" }.let { if (it.startsWith("@")) it else "@$it" }
+        chat.add(0, "$player: $message")
+        if (chat.size > 100) chat.removeAt(chat.lastIndex)
+        val guessText = message.trim().uppercase().replace("Ё", "Е").replace(" ", "")
+        val answerText = question.answer.uppercase().replace("Ё", "Е").replace(" ", "")
+        if (running && !answerShown && winner == null && guessText == answerText) {
+            scores[player] = (scores[player] ?: 0) + 1
+            winner = player
+            running = false
+            answerShown = true
+            chat.add(0, "🏆 $player угадал первым! +1 очко")
+        }
+    }
+
+    fun acceptLiveRose(playerName: String) {
+        val player = playerName.ifBlank { "Зритель" }
+        chat.add(0, "🌹 $player отправил розочку")
+        if (running && !answerShown && revealed.size < question.answer.length) {
+            val hidden = question.answer.indices.filter { it !in revealed }
+            if (hidden.isNotEmpty()) {
+                revealed.add(hidden.random())
+                chat.add(0, "Открыта случайная буква")
+            }
+        }
+    }
+
     val maskedAnswer = question.answer.mapIndexed { index, char ->
         if (answerShown || index in revealed) char.toString() else "_"
     }.joinToString(" ")
@@ -180,9 +208,41 @@ private fun AIStreamerApp() {
                         }
                     }
                     Text("ПОДКЛЮЧЕНИЯ", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-                    ConnectionRow("TikTok LIVE и комментарии", "Реальная интеграция ещё не подключена")
-                    ConnectionRow("Подарки и розочки", "Пока доступна только кнопка-демо")
-                    ConnectionRow("ИИ-голос и аватар", "Будут добавлены отдельным этапом")
+                    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("TikTok LIVE", fontWeight = FontWeight.Bold)
+                            Text("Аккаунт: @Look_tech4", color = Muted, fontSize = 12.sp)
+                            Text(liveStatus, color = if (liveConnected) Mint else Color(0xFFFFC56E), fontSize = 12.sp)
+                            Button(
+                                onClick = {
+                                    if (liveBridge == null) {
+                                        liveStatus = "Подключаемся к @Look_tech4…"
+                                        val bridge = TikTokLiveBridge(
+                                            onStatus = { status ->
+                                                liveStatus = status
+                                                liveConnected = status.startsWith("Подключено")
+                                            },
+                                            onComment = { user, message -> acceptLiveComment(user, message) },
+                                            onRose = { user -> acceptLiveRose(user) }
+                                        )
+                                        liveBridge = bridge
+                                        bridge.connect("Look_tech4")
+                                    } else {
+                                        liveBridge?.disconnect()
+                                        liveBridge = null
+                                        liveConnected = false
+                                        liveStatus = "Отключено"
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = if (liveBridge == null) Purple else Color(0xFF9B557B))
+                            ) {
+                                Text(if (liveBridge == null) "Подключить LIVE" else "Отключить LIVE", color = Night, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    ConnectionRow("Подарки и розочки", "Розочка открывает случайную букву активного раунда")
+                    ConnectionRow("ИИ-голос и аватар", "Пока не подключены — следующий этап")
                 }
                 1 -> Column(
                     Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(16.dp),
@@ -239,16 +299,11 @@ private fun AIStreamerApp() {
                     }
                     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("ТЕСТОВЫЙ ЧАТ", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            OutlinedTextField(value = nickname, onValueChange = { nickname = it }, label = { Text("Ник зрителя") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(value = guess, onValueChange = { guess = it }, label = { Text("Ответ") }, singleLine = true, modifier = Modifier.weight(1f))
-                                Button(onClick = { submitGuess() }, enabled = guess.isNotBlank()) { Text("Отправить") }
-                            }
-                            chat.take(5).forEach { line -> Text(line, fontSize = 11.sp, color = Muted) }
+                            Text("КОММЕНТАРИИ LIVE", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(if (liveConnected) "Получаем сообщения от @Look_tech4" else "Сначала подключи эфир во вкладке «Студия»", color = Muted, fontSize = 11.sp)
+                            chat.take(12).forEach { line -> Text(line, fontSize = 11.sp, color = Muted) }
                         }
                     }
-                    Text("Демо работает локально. Реальные LIVE-комментарии пока не считываются.", color = Muted, fontSize = 10.sp)
                 }
                 2 -> Column(
                     Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(18.dp),
@@ -290,7 +345,7 @@ private fun AIStreamerApp() {
                     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Статус интеграций", fontWeight = FontWeight.Bold)
-                            Text("TikTok LIVE: не подключён", color = Muted, fontSize = 12.sp)
+                            Text("TikTok LIVE: $liveStatus", color = if (liveConnected) Mint else Muted, fontSize = 12.sp)
                             Text("ИИ-голос и аватар: не подключены", color = Muted, fontSize = 12.sp)
                         }
                     }
